@@ -139,6 +139,7 @@ export function draw(ctx, s) {
   for (let x = 0; x <= W / K; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H / K); ctx.stroke(); }
   for (let y = 0; y <= H / K; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W / K, y); ctx.stroke(); }
 
+  for (const w of s.walls || []) drawWall(ctx, w);
   for (const b of s.barriers || []) drawBarrier(ctx, b, s.tick);
   for (const k of s.sparks) drawFruit(ctx, k.x / K, k.y / K, SPARK_R / K, fruitFor(k));
   for (const e of s.enemies) drawSpider(ctx, e.x / K, e.y / K, ENEMY_R / K, s.tick);
@@ -224,6 +225,30 @@ function drawBomb(ctx, b) {
     ctx.fillStyle = "#ffd166";
     ctx.beginPath(); ctx.arc(x + 11 * u, y - 9 * u, 3 * u, 0, Math.PI * 2); ctx.fill();
   }
+}
+
+// A wall: a solid block of warm stone bricks with a dark outline, so it reads as "can't pass".
+function drawWall(ctx, w) {
+  const x = (w.x - w.hw) / K, y = (w.y - w.hh) / K, ww = (2 * w.hw) / K, h = (2 * w.hh) / K;
+  ctx.fillStyle = "rgba(0,0,0,0.35)"; // drop shadow
+  ctx.fillRect(x + 3, y + 3, ww, h);
+  ctx.fillStyle = "#a0785a";
+  ctx.fillRect(x, y, ww, h);
+  // brick joints: a line across the wall every 8 px, and one down the middle
+  ctx.strokeStyle = "#5c3d28"; ctx.lineWidth = 1;
+  const upright = h > ww, long = upright ? h : ww, short = upright ? ww : h;
+  ctx.beginPath();
+  for (let a = 8; a < long; a += 8) {
+    if (upright) { ctx.moveTo(x, y + a); ctx.lineTo(x + ww, y + a); }
+    else { ctx.moveTo(x + a, y); ctx.lineTo(x + a, y + h); }
+  }
+  if (upright) { ctx.moveTo(x + short / 2, y); ctx.lineTo(x + short / 2, y + h); }
+  else { ctx.moveTo(x, y + short / 2); ctx.lineTo(x + ww, y + short / 2); }
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.18)"; // light top edge
+  ctx.fillRect(x, y, ww, 2);
+  ctx.strokeStyle = "#2b1a10"; ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, ww, h);
 }
 
 // An energy barrier: a glowing cyan-blue bar that fades out during its last two seconds.

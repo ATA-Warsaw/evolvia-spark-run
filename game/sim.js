@@ -35,6 +35,17 @@ export const BARRIERS_PER_LEVEL = 3;  // placements per level
 export const BARRIER_LEN = 3000;      // half the bar's length
 export const BARRIER_THICK = 400;     // half the bar's thickness
 export const BARRIER_GAP = 4000;      // distance from the player's centre to the bar's centre
+// Walls: solid blocks nobody can pass. None on level 1, then one more per level, up to MAX_WALLS.
+// They keep WALL_EDGE_GAP from the arena edge and WALL_GAP from each other (both wider than the
+// player), so there is always a way around every wall.
+export const MAX_WALLS = 4;
+export const WALL_THICK = 600;        // half the wall's thickness
+export const WALL_MIN_LEN = 3000;     // half the wall's length: from this...
+export const WALL_MAX_LEN = 6000;     // ...to this
+export const WALL_EDGE_GAP = 4000;
+export const WALL_GAP = 4000;
+export const WALL_CLEAR = PLAYER_R + 3000; // free space kept around the player and the arena centre
+export const wallCount = (level) => Math.max(0, Math.min(level - 1, MAX_WALLS));
 
 // Goals the platform knows about. Reaching one unlocks "What if…?" suggestions for this version.
 // minSeconds: the platform rejects a milestone reached faster than this after the session starts.
@@ -67,7 +78,7 @@ export function create(seed = 1) {
     player: { x: W / 2, y: H / 2, inv: INVULNERABLE_TICKS, combo: 0, lastPick: 0, boost: 0, fx: 1, fy: 0 },
     sparks: [], enemies: [],
     bombs: [], bombCooldown: 0, blasts: [],
-    barriers: [], barriersLeft: BARRIERS_PER_LEVEL,
+    barriers: [], barriersLeft: BARRIERS_PER_LEVEL, walls: [],
     spiderBonus: false, lifeCue: 0, danger: false,
   };
   startLevel(s, 1);
@@ -76,10 +87,15 @@ export function create(seed = 1) {
 
 function startLevel(s, level) {
   s.level = level;
+  makeWalls(s);
   s.sparks = [];
   for (let i = 0; i < 4 + 2 * level; i++) {
     // fruit: which fruit picture this spark shows (fixed for its whole life, look only)
     const k = { x: randInt(s, 3000, W - 3000), y: randInt(s, 3000, H - 3000), vx: 0, vy: 0, turn: 0, fruit: i % 3 };
+    // never inside a wall: pick again (a few tries are plenty, walls cover little of the arena)
+    for (let t = 0; t < 30 && hitsWall(s, k, SPARK_R + 500); t++) {
+      k.x = randInt(s, 3000, W - 3000); k.y = randInt(s, 3000, H - 3000);
+    }
     newHeading(s, k);
     s.sparks.push(k);
   }
@@ -163,6 +179,39 @@ export function touchesBarrier(c, r, b) {
   return dx * dx + dy * dy <= r * r;
 }
 
+// Walls are rectangles like barriers: { x, y, hw, hh } (centre and half sizes).
+export const touchesWall = touchesBarrier;
+export const hitsWall = (s, c, r) => (s.walls || []).some((w) => touchesWall(c, r, w));
+
+// New walls for the level, from the seeded generator only. A wall that would sit too close to
+// the edge, another wall, the player or the centre (where the player comes back after a hit)
+// is rolled again; after a few failed tries that wall is simply left out.
+function makeWalls(s) {
+  s.walls = [];
+  const centre = { x: W / 2, y: H / 2 };
+  for (let i = 0; i < wallCount(s.level); i++) {
+    for (let t = 0; t < 20; t++) {
+      const upright = next(s) < 0.5, len = randInt(s, WALL_MIN_LEN, WALL_MAX_LEN);
+      const hw = upright ? WALL_THICK : len, hh = upright ? len : WALL_THICK;
+      const w = { x: randInt(s, WALL_EDGE_GAP + hw, W - WALL_EDGE_GAP - hw), y: randInt(s, WALL_EDGE_GAP + hh, H - WALL_EDGE_GAP - hh), hw, hh };
+      if (touchesWall(centre, WALL_CLEAR, w) || touchesWall(s.player, WALL_CLEAR, w)) continue;
+      const crowded = s.walls.some((o) => Math.abs(w.x - o.x) < w.hw + o.hw + WALL_GAP && Math.abs(w.y - o.y) < w.hh + o.hh + WALL_GAP);
+      if (crowded) continue;
+      s.walls.push(w);
+      break;
+    }
+  }
+}
+
+// Spiders and sparks bounce off walls the same way they bounce off barriers.
+function bounceOffWalls(s, o, r, ox, oy) {
+  for (const w of s.walls || []) {
+    if (!touchesWall(o, r, w) || touchesWall({ x: ox, y: oy }, r, w)) continue;
+    o.x = ox; o.y = oy;
+    if (Math.abs(ox - w.x) - w.hw >= Math.abs(oy - w.y) - w.hh) o.vx = -o.vx; else o.vy = -o.vy;
+  }
+}
+
 // Barriers count down and vanish. A new one stands BARRIER_GAP in front of the player, across the
 // direction they last moved (or behind them if that spot is off the arena). It is never placed
 // over a fruit: if both spots touch one, the press is ignored and nothing is used up.
@@ -239,9 +288,11 @@ function moveSpark(s, k, p) {
   }
   k.vx = clamp(k.vx, -SPARK_MAX_AXIS, SPARK_MAX_AXIS);
   k.vy = clamp(k.vy, -SPARK_MAX_AXIS, SPARK_MAX_AXIS);
+  const ox = k.x, oy = k.y;
   k.x += k.vx; k.y += k.vy;
   if (k.x < SPARK_R || k.x > W - SPARK_R) { k.vx = -k.vx; k.x = clamp(k.x, SPARK_R, W - SPARK_R); }
   if (k.y < SPARK_R || k.y > H - SPARK_R) { k.vy = -k.vy; k.y = clamp(k.y, SPARK_R, H - SPARK_R); }
+  bounceOffWalls(s, k, SPARK_R, ox, oy);
 }
 
 // input: { dx: -1|0|1, dy: -1|0|1, bomb: true|false, barrier: true|false }
@@ -252,8 +303,11 @@ export function step(s, input = { dx: 0, dy: 0 }) {
   const diag = dx !== 0 && dy !== 0;
   const base = p.boost > 0 ? PLAYER_SPEED + BOOST_SPEED : PLAYER_SPEED;
   const sp = diag ? Math.round(base * 0.7071) : base;
-  p.x = clamp(p.x + dx * sp, PLAYER_R, W - PLAYER_R);
-  p.y = clamp(p.y + dy * sp, PLAYER_R, H - PLAYER_R);
+  // walls block each direction on its own, so the player slides along a wall instead of sticking
+  const nx = clamp(p.x + dx * sp, PLAYER_R, W - PLAYER_R);
+  if (!hitsWall(s, { x: nx, y: p.y }, PLAYER_R)) p.x = nx;
+  const ny = clamp(p.y + dy * sp, PLAYER_R, H - PLAYER_R);
+  if (!hitsWall(s, { x: p.x, y: ny }, PLAYER_R)) p.y = ny;
   if (p.inv > 0) p.inv--;
   if (p.boost > 0) p.boost--;
   if (dx !== 0 || dy !== 0) { p.fx = dx; p.fy = dy; } // facing: where a barrier goes
@@ -267,6 +321,7 @@ export function step(s, input = { dx: 0, dy: 0 }) {
     if (e.y < ENEMY_R || e.y > H - ENEMY_R) { e.vy = -e.vy; e.y = clamp(e.y, ENEMY_R, H - ENEMY_R); }
     bounceOffBombs(s, e, ox, oy);
     bounceOffBarriers(s, e, ox, oy);
+    bounceOffWalls(s, e, ENEMY_R, ox, oy);
     if (p.inv === 0 && touching(p, PLAYER_R, e, ENEMY_R)) {
       hitPlayer(s);
       if (s.over) break;

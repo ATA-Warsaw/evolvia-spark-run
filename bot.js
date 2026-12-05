@@ -1,16 +1,48 @@
 // Headless bot: plays the game with no browser. The gates use it to check that a change keeps the game playable
 // and that milestones stay reachable. When the rules change, the bot may need to change too.
 // usage: node bot.js [--games 20] [--minutes 5]
-import { create, step, reachedMilestones, milestones, TICK_RATE, W, H } from "./game/sim.js";
+import { create, step, reachedMilestones, milestones, TICK_RATE, W, H, PLAYER_R, PLAYER_SPEED, hitsWall, touchesWall } from "./game/sim.js";
 
-// Greedy: chase the nearest spark (aiming a little ahead of where it drifts), steer away from drifters that come close.
+// Walls: does the straight line a -> b pass through wall w (grown by a small margin)?
+const crosses = (ax, ay, bx, by, w) => {
+  const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 300) || 1;
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n, y = ay + ((by - ay) * i) / n;
+    if (touchesWall({ x, y }, 600, w)) return true;
+  }
+  return false;
+};
+// If a wall is in the way, head for one of its corners instead: the one with the shortest
+// trip, preferring corners we can reach in a straight line and that can see the target.
+function aroundWalls(s, p, tx, ty) {
+  for (const w of s.walls || []) {
+    if (!crosses(p.x, p.y, tx, ty, w)) continue;
+    const m = PLAYER_R + 1500;
+    let best = Infinity, cx = tx, cy = ty;
+    for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const x = w.x + sx * (w.hw + m), y = w.y + sy * (w.hh + m);
+      const cost = Math.hypot(x - p.x, y - p.y) + Math.hypot(tx - x, ty - y)
+        + (crosses(p.x, p.y, x, y, w) ? 1e6 : 0) + (crosses(x, y, tx, ty, w) ? 1e5 : 0);
+      if (cost < best) { best = cost; cx = x; cy = y; }
+    }
+    return [cx, cy];
+  }
+  return [tx, ty];
+}
+
+// Greedy: chase the nearest spark (aiming a little ahead of where it drifts), steer away from drifters that come close,
+// walk around walls.
 export function botInput(s) {
   const p = s.player;
   let tx = W / 2, ty = H / 2, best = Infinity;
   for (const k of s.sparks) {
     const d = (k.x - p.x) ** 2 + (k.y - p.y) ** 2;
-    if (d < best) { best = d; tx = k.x + (k.vx || 0) * 10; ty = k.y + (k.vy || 0) * 10; }
+    if (d < best) {
+      best = d; tx = k.x + (k.vx || 0) * 10; ty = k.y + (k.vy || 0) * 10;
+      if (hitsWall(s, { x: tx, y: ty }, 700)) { tx = k.x; ty = k.y; } // don't aim into a wall
+    }
   }
+  [tx, ty] = aroundWalls(s, p, tx, ty);
   let vx = tx - p.x, vy = ty - p.y;
   const len = Math.hypot(vx, vy) || 1;
   vx /= len; vy /= len;
@@ -24,7 +56,12 @@ export function botInput(s) {
     if (d < 12000) { vx = bx / (d || 1) * 3 + vx * 0.2; vy = by / (d || 1) * 3 + vy * 0.2; if (d === 0) vx = 1; }
   }
   const dir = (v) => (v > 0.3 ? 1 : v < -0.3 ? -1 : 0);
-  return { dx: dir(vx), dy: dir(vy) };
+  let dx = dir(vx), dy = dir(vy);
+  // pressed flat against a wall: slide sideways toward the target instead of pushing in place
+  const side = (v) => (v >= 0 ? 1 : -1);
+  if (dy === 0 && dx !== 0 && hitsWall(s, { x: p.x + dx * PLAYER_SPEED, y: p.y }, PLAYER_R)) dy = side(ty - p.y);
+  if (dx === 0 && dy !== 0 && hitsWall(s, { x: p.x, y: p.y + dy * PLAYER_SPEED }, PLAYER_R)) dx = side(tx - p.x);
+  return { dx, dy };
 }
 
 // Plays one game; records the inputs so the game can be replayed exactly.
