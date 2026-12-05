@@ -3,6 +3,10 @@ import { create, step, reachedMilestones, TICK_RATE } from "./sim.js";
 import { draw } from "./render.js";
 import { readInput, pressPad, releasePad } from "./input.js";
 import { sessionStarted, milestoneReached, sessionEnded } from "./platform.js";
+import { addScore, placeFor } from "./leaderboard.js";
+
+// Top 5 best runs, kept in memory for this visit. highlight: the last run's row, or -1.
+const board = { scores: [], highlight: -1 };
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -60,9 +64,13 @@ function frame(now) {
     step(state, input());
     acc -= dt;
     for (const id of reachedMilestones(state)) if (!reported.has(id)) { reported.add(id); milestoneReached(id, state.tick); }
-    if (state.over && !ended) { ended = true; sessionEnded(state.score, state.tick); }
+    if (state.over && !ended) {
+      ended = true; sessionEnded(state.score, state.tick);
+      board.highlight = placeFor(board.scores, state.score);
+      board.scores = addScore(board.scores, state.score);
+    }
   }
-  draw(ctx, state);
+  draw(ctx, state, board);
   requestAnimationFrame(frame);
 }
 

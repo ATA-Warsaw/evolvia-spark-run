@@ -129,7 +129,8 @@ export function drawFruit(ctx, x, y, r, kind) {
   ctx.beginPath(); ctx.ellipse(x + 0.35 * r, y - 1.05 * r, 0.3 * r, 0.14 * r, -0.5, 0, Math.PI * 2); ctx.fill();
 }
 
-export function draw(ctx, s) {
+// board (optional): the local Top 5 list { scores, highlight }, shown on the game-over screen.
+export function draw(ctx, s, board) {
   ctx.fillStyle = "#101826";
   ctx.fillRect(0, 0, W / K, H / K);
 
@@ -186,11 +187,37 @@ export function draw(ctx, s) {
     ctx.fillStyle = "#e6edf3";
     ctx.font = "bold 28px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Game over", W / K / 2, H / K / 2 - 24);
+    ctx.fillText("Game over", W / K / 2, 50);
     ctx.font = "16px system-ui, sans-serif";
-    ctx.fillText(`Level ${s.level} · Score ${s.score} · press Enter to play again`, W / K / 2, H / K / 2 + 14);
+    ctx.fillText(`Level ${s.level} · Score ${s.score} · press Enter to play again`, W / K / 2, 88);
     ctx.textAlign = "left";
+    if (board) drawTop5(ctx, board);
   }
+}
+
+// The local Top 5 best runs, with the last run's row highlighted if it made the list.
+function drawTop5(ctx, board) {
+  const cx = W / K / 2, top = 130;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffd166";
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillText(board.highlight === 0 ? "New best!  ★  Top 5 Best Runs" : "Top 5 Best Runs", cx, top);
+  ctx.font = "15px system-ui, sans-serif";
+  if (board.scores.length === 0) {
+    ctx.fillStyle = "#e6edf3";
+    ctx.fillText("No runs yet - be the first!", cx, top + 30);
+  }
+  board.scores.forEach((score, i) => {
+    const y = top + 28 + i * 24;
+    if (i === board.highlight) {
+      ctx.fillStyle = "rgba(6,214,160,0.3)";
+      ctx.fillRect(cx - 90, y - 3, 180, 22);
+    }
+    ctx.fillStyle = i === board.highlight ? "#06d6a0" : "#e6edf3";
+    ctx.fillText(`${i + 1}.   ${score}`, cx, y);
+  });
+  ctx.textAlign = "left";
 }
 
 // A small red "SOS" tag centred at (x, y), shown while a spider is about to hit the player.
