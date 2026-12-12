@@ -7,10 +7,12 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const keys = new Set();
 let bombPressed = false; // one bomb per key press, used up by the next step
+let dashPressed = false; // one dash per Shift press, used up by the next step
 addEventListener("keydown", (e) => {
   keys.add(e.key);
   if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
   if ((e.key === " " || e.key === "b" || e.key === "B") && !e.repeat) bombPressed = true;
+  if (e.key === "Shift" && !e.repeat) dashPressed = true;
   if (e.key === "Enter" && state.over) start();
 });
 addEventListener("keyup", (e) => keys.delete(e.key));
@@ -19,10 +21,13 @@ addEventListener("blur", () => keys.clear());
 const input = () => {
   const bomb = bombPressed;
   bombPressed = false;
+  const dash = dashPressed;
+  dashPressed = false;
   return {
     dx: (keys.has("ArrowRight") || keys.has("d") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("a") ? 1 : 0),
     dy: (keys.has("ArrowDown") || keys.has("s") ? 1 : 0) - (keys.has("ArrowUp") || keys.has("w") ? 1 : 0),
     bomb,
+    dash,
   };
 };
 

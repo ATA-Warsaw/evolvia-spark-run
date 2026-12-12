@@ -1,5 +1,5 @@
 // Draws the state on a canvas. Reads the state, never changes it.
-import { W, H, PLAYER_R, SPARK_R, ENEMY_R, BOMB_RADIUS, BLAST_TICKS } from "./sim.js";
+import { W, H, PLAYER_R, SPARK_R, ENEMY_R, BOMB_RADIUS, BLAST_TICKS, DASH_COOLDOWN } from "./sim.js";
 
 const K = 100; // milli-pixels per pixel
 
@@ -27,6 +27,7 @@ export function draw(ctx, s) {
   const blink = p.inv > 0 && Math.floor(p.inv / 5) % 2 === 0;
   ctx.fillStyle = blink ? "rgba(6,214,160,0.35)" : "#06d6a0";
   ctx.beginPath(); ctx.arc(p.x / K, p.y / K, PLAYER_R / K, 0, Math.PI * 2); ctx.fill();
+  drawDash(ctx, p);
 
   ctx.fillStyle = "#e6edf3";
   ctx.font = "14px system-ui, sans-serif";
@@ -64,6 +65,23 @@ function drawBomb(ctx, b) {
     ctx.fillStyle = "#ffd166";
     ctx.beginPath(); ctx.arc(x + 11, y - 9, 3, 0, Math.PI * 2); ctx.fill();
   }
+}
+
+// Dash: fading ghost circles behind the player while dashing, and a small bar under the player
+// that refills as the dash cooldown recovers.
+function drawDash(ctx, p) {
+  const x = p.x / K, y = p.y / K, r = PLAYER_R / K;
+  if (p.dash > 0) {
+    for (let i = 1; i <= 3; i++) {
+      ctx.fillStyle = `rgba(6,214,160,${0.3 - i * 0.08})`;
+      ctx.beginPath(); ctx.arc(x - (p.dvx / K) * i, y - (p.dvy / K) * i, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  const w = 24, fill = 1 - p.dashCooldown / DASH_COOLDOWN;
+  ctx.fillStyle = "rgba(255,255,255,0.15)";
+  ctx.fillRect(x - w / 2, y + r + 4, w, 3);
+  ctx.fillStyle = fill >= 1 ? "#7fdbff" : "rgba(127,219,255,0.6)";
+  ctx.fillRect(x - w / 2, y + r + 4, w * fill, 3);
 }
 
 // A quick cartoon flash: a bright disc that fades and a ring that grows to the blast radius.

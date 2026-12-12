@@ -19,6 +19,10 @@ export const BOMB_TICKS = 45;     // fuse: 1.5 seconds
 export const BOMB_RADIUS = 6000;  // drifters whose centre is this close are cleared
 export const BOMB_COOLDOWN = 30;  // ticks after a blast before the next bomb
 export const BLAST_TICKS = 10;    // how long the explosion flash is shown
+export const DASH_TICKS = 5;      // a dash is a quick burst over this many ticks
+export const DASH_SPEED = 1200;   // per tick while dashing (dash distance = DASH_TICKS * DASH_SPEED)
+export const DASH_GRACE = 6;      // extra safe ticks after the dash ends
+export const DASH_COOLDOWN = 90;  // 3 seconds before the next dash
 
 // Goals the platform knows about. Reaching one unlocks "What if…?" suggestions for this version.
 // minSeconds: the platform rejects a milestone reached faster than this after the session starts.
@@ -48,7 +52,8 @@ const randInt = (s, lo, hi) => lo + Math.floor(next(s) * (hi - lo + 1));
 export function create(seed = 1) {
   const s = {
     tick: 0, rand: seed >>> 0, level: 0, score: 0, lives: START_LIVES, over: false,
-    player: { x: W / 2, y: H / 2, inv: INVULNERABLE_TICKS },
+    // fx, fy: facing direction; dash: dash ticks left; dvx, dvy: dash velocity; dashCooldown: ticks until next dash
+    player: { x: W / 2, y: H / 2, inv: INVULNERABLE_TICKS, fx: 1, fy: 0, dash: 0, dvx: 0, dvy: 0, dashCooldown: 0 },
     sparks: [], enemies: [],
     bomb: null, bombCooldown: 0, blast: null,
   };
@@ -105,15 +110,33 @@ function updateBomb(s, wantsBomb) {
   if (wantsBomb && !s.bomb && s.bombCooldown === 0) s.bomb = { x: s.player.x, y: s.player.y, t: BOMB_TICKS };
 }
 
-// input: { dx: -1|0|1, dy: -1|0|1, bomb: true|false }
+// Dash: a short burst in the moving (or facing) direction, safe during it and a few ticks after.
+function startDash(p) {
+  const sp = p.fx !== 0 && p.fy !== 0 ? Math.round(DASH_SPEED * 0.7071) : DASH_SPEED;
+  p.dvx = p.fx * sp; p.dvy = p.fy * sp;
+  p.dash = DASH_TICKS;
+  p.dashCooldown = DASH_COOLDOWN;
+  p.inv = Math.max(p.inv, DASH_TICKS + DASH_GRACE + 1); // +1: inv goes down once in this same step
+}
+
+// input: { dx: -1|0|1, dy: -1|0|1, bomb: true|false, dash: true|false }
 export function step(s, input = { dx: 0, dy: 0 }) {
   if (s.over) return s;
   const p = s.player;
   const dx = clamp(input.dx | 0, -1, 1), dy = clamp(input.dy | 0, -1, 1);
-  const diag = dx !== 0 && dy !== 0;
-  const sp = diag ? Math.round(PLAYER_SPEED * 0.7071) : PLAYER_SPEED;
-  p.x = clamp(p.x + dx * sp, PLAYER_R, W - PLAYER_R);
-  p.y = clamp(p.y + dy * sp, PLAYER_R, H - PLAYER_R);
+  if (dx !== 0 || dy !== 0) { p.fx = dx; p.fy = dy; }
+  if (p.dashCooldown > 0) p.dashCooldown--;
+  if (input.dash && p.dashCooldown === 0 && p.dash === 0) startDash(p);
+  if (p.dash > 0) {
+    p.x = clamp(p.x + p.dvx, PLAYER_R, W - PLAYER_R);
+    p.y = clamp(p.y + p.dvy, PLAYER_R, H - PLAYER_R);
+    p.dash--;
+  } else {
+    const diag = dx !== 0 && dy !== 0;
+    const sp = diag ? Math.round(PLAYER_SPEED * 0.7071) : PLAYER_SPEED;
+    p.x = clamp(p.x + dx * sp, PLAYER_R, W - PLAYER_R);
+    p.y = clamp(p.y + dy * sp, PLAYER_R, H - PLAYER_R);
+  }
   if (p.inv > 0) p.inv--;
   updateBomb(s, !!input.bomb);
 
